@@ -1,121 +1,147 @@
 # Boundra Guard v0.4.0
 
-Agent 支付签名前的策略引擎 + 可验证证据登记。
-定位详见仓库根目录《Boundra 创业纲领》。
+A pre-signature policy engine for agent payments, with a verifiable
+evidence registry. Built against the x402 ecosystem's confirmed failure
+classes (#3866, #4198, #4367 threads).
 
-## 它解决什么
+## What it solves
 
-Agent 收到 402 支付挑战后、创建链上授权（EIP-3009）签名**之前**，
-Boundra Guard 执行策略评估。**VETO 即零链上痕迹**——未发生的损失才是真正的节省。
+After an agent receives a 402 Payment Required challenge and **before**
+it creates an on-chain authorization (EIP-3009), Boundra Guard evaluates
+policy. **A VETO leaves zero on-chain trace** — the loss that never
+happens is the only true saving.
 
-v0.1 策略面，每一条都对应 x402 生态已确认的真实事件：
+Every rule maps to a confirmed, real incident in the x402 ecosystem:
 
-| 规则 | 防什么 | 证据 |
+| Rule | Defends against | Evidence |
 |---|---|---|
-| P0 解析层 fail-closed（v0.3.1） | v2 挑战金额缺失/畸形被静默放行 | bshelby88 生产事故（#3866，11-26） |
-| P1 expectedAmount | 服务器声明 10 倍金额照单签名 | x402 #3866（实测超收） |
-| P2 三元绑定 fail-closed | payTo/asset/network 任一项缺失或不符即拒绝 | @tanilo/x402-guard 0.1.1→0.2.0 教训 |
-| P3 收款人白名单 | 改收款方 | #3866 注入向量 |
-| P4 金额/窗口上限 | 花费失控 | #3866 线程确认的花费上限是唯一防线 |
-| P5 注入扫描 | 报价内容夹带越权指令 | #3866 复现中的注入劫持 |
-| P6 幂等控制（v0.2） | 相同报价并发双签 / 重复支付 | x402 #4198（三例矩阵验收） |
-| P7 确定性 nonce 派生（v0.3） | 状态丢失后门控失忆导致的双结 | paidfor 0.8.0 思路 + purchase_id 修正（#4367 线程） |
+| P0 fail-closed parsing (v0.3.1) | v2 challenges with missing/malformed amounts silently passing | bshelby88's production incident (#3866, 11-26) |
+| P1 expectedAmount | Server declares 10× the amount, client signs anyway | x402 #3866 (measured overcharge) |
+| P2 three-way binding, fail-closed | Any of payTo/asset/network missing or mismatched → veto | @tanilo/x402-guard 0.1.1→0.2.0 lesson |
+| P3 payee allowlist | Recipient substitution | #3866 injection vectors |
+| P4 amount / window caps | Runaway spend | #3866 thread: spend caps as the last line of defense |
+| P5 injection scan | Overreach instructions embedded in quote content | Injection hijack reproduced in #3866 |
+| P6 idempotency control (v0.2) | Concurrent double-signing of identical quotes / duplicate payment | x402 #4198 (three-case acceptance matrix) |
+| P7 deterministic nonce derivation (v0.3) | Double settlement after gate state loss | paidfor 0.8.0 idea + purchase_id correction (#4367 thread) |
 
-## P7 确定性 nonce 派生（v0.3，三层纵深的底层）
+## P7 deterministic nonce derivation (v0.3, base of the three-layer stack)
 
-`derive_nonce(payer, purchase_id, intent_digest) → bytes32`：
-同一购买永远派生同一 EIP-3009 nonce，链上 AuthorizationUsed 使
-第二个相同签名无法结算——门控决定"要不要签"，派生保证"签了也
-无法双结"，登记保证"事后可复算"。与 paidfor 方案的差异：派生输入
-纳入 purchase_id，deliberate 第二次购买（A10b）不受误伤。
+`derive_nonce(payer, purchase_id, intent_digest) → bytes32`: the same
+purchase always derives the same EIP-3009 nonce, so the chain's
+`AuthorizationUsed` makes a second identical signature unsettleable.
+The gate decides *whether to sign*; derivation makes a second settlement
+*impossible*; the registry lets anyone *recompute what happened*.
+Difference from the paidfor approach: purchase_id is part of the
+derivation input, so a deliberate second purchase (A10b) is not
+collateral damage. Derivation inputs were checked field by field
+against the #4367 bind list (validBefore excluded as a wall-clock
+reading).
 
 ```python
 from guard import derive_nonce
-nonce = derive_nonce(account, purchase_id, dig)   # 无状态，可独立复算
+nonce = derive_nonce(account, purchase_id, dig)   # stateless, independently recomputable
 ```
 
-## P6 幂等控制（v0.2，对齐 #4198 四步方案）
+## P6 idempotency control (v0.2, aligned with the #4198 four-step plan)
 
-#4198 已确认：报价指纹描述的是**条款**，不是**购买身份**——只有调用方
-提供的 purchase_id 能区分"重复提交"与"deliberate 重复购买"。
+#4198 established: a quote fingerprint describes **terms**, not
+**purchase identity** — only a caller-supplied purchase_id distinguishes
+"duplicate submission" from "deliberate repeat purchase".
 
-- 调用方生成随机 purchase_id；签名前对 `(account, purchase_id)` 做
-  **原子预留**并绑定 `intent_digest`（报价摘要 + 策略摘要 + 裁决）。
-- 存储用 SQLite（`PRIMARY KEY` + 单条 `INSERT`），跨进程原子，
-  共享 owner（多进程网关）无需外部锁服务。
-- 语义：`RESERVED`（唯一可签名）/ `REPLAY`（幂等命中，不重签；
-  命中已结算预留时**带回原交易引用**——重复方拿到原始结果 reconcile，
-  而非裸拒绝后的盲重试，"A DENY is a retry trap"）/
-  `CONFLICT`（同键不同意图，VETO）/ `OWNER_MISMATCH`（非 owner 不可变更）。
-- 生命周期：`RESERVED → SETTLED / RELEASED`，settle 后重试命中即
-  reconcile-before-retry，重复支付窗口关闭。
-- 原子窗口预算（v0.2.1）：`reserve(..., amount=…, window={"seconds", "amount"})`
-  把窗口判定与预留写在同一 BEGIN IMMEDIATE 事务——检查与承诺原子化，
-  并发下不被打穿（对照 x402 #3866 run 0031/S6：非原子窗口 7/8 并行失守）。
+- The caller generates a random purchase_id; before signing, an
+  **atomic reservation** of `(account, purchase_id)` binds the
+  `intent_digest` (quote digest + policy digest + decision).
+- Storage is SQLite (`PRIMARY KEY` + single `INSERT`), atomic across
+  processes — a shared owner (multi-process gateway) needs no external
+  lock service.
+- Semantics: `RESERVED` (the only path to signing) / `REPLAY`
+  (idempotent hit, no re-sign; on a settled reservation it **returns
+  the original tx_ref** — the caller reconciles the original result
+  instead of blind-retrying after a bare deny; "a DENY is a retry
+  trap") / `CONFLICT` (same key, different intent → veto) /
+  `OWNER_MISMATCH` (non-owner cannot mutate).
+- Lifecycle: `RESERVED → SETTLED / RELEASED`; a retry after settle
+  hits reconcile-before-retry, closing the duplicate-payment window.
+- Atomic window budget (v0.2.1):
+  `reserve(..., amount=…, window={"seconds", "amount"})` puts the
+  window check and the reservation write in one `BEGIN IMMEDIATE`
+  transaction — check and commitment are atomic, no race under
+  concurrency (contrast x402 #3866 run 0031/S6: a non-atomic window
+  let 7 of 8 parallel requests through).
 
 ```python
 from guard import Guard, IdempotencyGate, PaymentRequirements, PolicyConfig
 from guard import intent_digest, new_purchase_id
 
 guard = Guard(policy)
-gate = IdempotencyGate("reservations.sqlite", registry=reg)   # 共享 owner 存储 + 证据登记
+gate = IdempotencyGate("reservations.sqlite", registry=reg)   # shared-owner store + evidence
 
 d = guard.evaluate(req)
 if d.decision == "ALLOW":
     r = gate.reserve(account, new_purchase_id(),
                      intent_digest(d.requirements_digest,
                                    d.policy_digest, d.decision))
-    if r.may_sign(): ...        # 只有新建预留的这一次调用进入签名流程
+    if r.may_sign(): ...        # only the call that created the reservation reaches signing
 ```
 
 ```bash
-# 三例对照矩阵（同购买共享 owner / 同键不同 owner / 同报价两次购买）
-# + 意图调换攻击 + 32 线程并发冲击 + owner-only 边界，跑完自动离线验证
+# Three-case comparison matrix (same purchase / shared owner, same key /
+# different owners, same quote / two purchases) + intent-swap attack +
+# 32-thread race + owner-only boundary + state destruction — with
+# automatic offline verification at the end
 python3 repro/repro_4198.py
 ```
 
-## 证据侧闭环（v0.2.1，对齐 #4198 records-only 分类规则）
+## Evidence-side closure (v0.2.1, aligned with #4198 records-only classification)
 
-挂载 registry 后，幂等门把每次尝试的 `(payer, purchase_id, intent_digest)`
-元组钉入 hash 链（含被拒绝的 REPLAY / CONFLICT / OWNER_MISMATCH）。
-第三方**只凭登记文件**（不读 SQLite、不信运营方数据库）即可完成分类：
+With a registry attached, the gate pins every attempt's
+`(payer, purchase_id, intent_digest)` tuple into the hash chain —
+including rejected REPLAY / CONFLICT / OWNER_MISMATCH attempts.
+A third party holding **only the registry file** (no SQLite, no trust
+in the operator's database) can classify every purchase:
 
 ```bash
 python3 tools/classify_attempts.py <registry.jsonl>
-# closed=恰好一次签名授权；violation=双签窗口；absent=记录不足，诚实上报
+# closed = exactly one signing authorization; violation = double-sign window;
+# absent = insufficient records, honestly reported
 ```
 
-## 证据登记（差异化护城河）
+## Evidence registry (the differentiator)
 
-每次裁决写入 append-only 登记：hash 链 + Ed25519 签名。
-任何人拿到文件即可离线验证链完整性与签发方身份，**无需信任 Boundra 的数据库**
-（对齐 x402 #4198 确认的缺口：绑定不能只存在于运营方数据库）。
+Every decision is written to an append-only registry: hash chain +
+Ed25519 signatures. Anyone holding the file can verify chain integrity
+and signer identity offline, **without trusting Boundra's database**
+(the gap confirmed in x402 #4198: bindings cannot live only in the
+operator's database).
 
-**v0.4 证据层加固**：写入前所有字段冻结为 JCS 安全子集
-（浮点字符串化、纯 ASCII 键、整数 |n| < 2^53），canon 与 RFC 8785
-的分歧面归零——第三方用 TS/Go 验证器复算不会分裂
-（对齐 #4510 / PR #4525 一致性收口的内容寻址前提；
-分歧实测见 `research/jcs-canon-report-2026-11-28.md`）。
+**v0.4 evidence-layer hardening**: before writing, every field is frozen
+into a JCS-safe subset (floats stringified, ASCII-only keys, integers
+|n| < 2^53), reducing the divergence surface against RFC 8785 to zero —
+a third-party TS/Go verifier cannot reach a split verdict. (Aligned
+with the content-addressing premise of the #4510 / PR #4525 conformance
+intake; measured divergence report: `docs/jcs-canon-report.md`).
 
-**冻结纪律**：一旦证据文件被对外引用（如发布到 x402 线程或提交
-conformance），该文件永不修改；新运行产出新文件。引用时必须给
-`digest_value` + `digest_scope`（文件字节 sha256 与链尖哈希分开命名，
-这是 #4510 首日实战演练的教训）。
+**Freeze discipline**: once an evidence file is cited externally (posted
+to an x402 thread or submitted for conformance), it is never modified;
+new runs produce new files. Citations must give `digest_value` +
+`digest_scope` (the file-bytes sha256 and the chain-tip hash named
+separately — the lesson from #4510's day-one dry run).
 
 ```bash
 python3 tools/check_jcs_safe.py <registry.jsonl>
-# 退出码 0 = JCS 安全子集合规（RFC 8785 复算无分歧面）
+# exit 0 = JCS-safe subset compliant (no divergence surface for RFC 8785 recomputation)
 ```
 
 ```bash
 python3 tools/verify_registry.py <registry.jsonl>
-# 退出码 0 = 通过；篡改任一字节都会报验签失败 + 断链
+# exit 0 = pass; tampering with any byte fails signature verification + chain check
 ```
 
-## 快速开始
+## Quick start
 
 ```bash
-# 复现 x402 #3866 超收场景（4 个对照场景 + 自动离线验证）
+# Reproduce the x402 #3866 overcharge scenario (4 contrast scenarios +
+# automatic offline verification)
 python3 repro/repro_3866.py
 ```
 
@@ -133,32 +159,39 @@ req = PaymentRequirements.from_402(402_payload)
 decision = guard.evaluate(req)                # ALLOW | VETO
 ```
 
-## 目录
+## Layout
 
 ```
 guard/
-  policy.py       策略引擎（P1–P5）
-  idempotency.py  P6 幂等控制（v0.2；v0.2.1 证据挂载 + 原子窗口）
-  nonce.py        P7 确定性 nonce 派生（v0.3）+ MockChain 验证具
-  registry.py     证据登记 + 离线验证（线程安全追加）
+  policy.py       policy engine (P1–P5)
+  idempotency.py  P6 idempotency control (v0.2; v0.2.1 evidence hookup + atomic window)
+  nonce.py        P7 deterministic nonce derivation (v0.3) + MockChain harness
+  registry.py     evidence registry + offline verification (thread-safe append)
 repro/
-  repro_3866.py  #3866 超收复现（场景 A–D）
-  repro_4198.py  #4198 幂等矩阵 + 并发/越权/重放/窗口竞态/状态丢失（例 1–9）
+  repro_3866.py  #3866 overcharge reproduction (scenarios A–D)
+  repro_4198.py  #4198 idempotency matrix + race/ownership/replay/window/state-loss (cases 1–10)
 tools/
-  verify_registry.py    独立验证工具（链 + 签名）
-  classify_attempts.py  records-only 尝试分类器（v0.2.1）
-  check_jcs_safe.py     JCS 安全子集检查器（v0.4，RFC 8785 对齐验收）
+  verify_registry.py    independent verifier (chain + signatures)
+  classify_attempts.py  records-only attempt classifier (v0.2.1)
+  check_jcs_safe.py     JCS-safe-subset checker (v0.4, RFC 8785 alignment acceptance)
 ```
 
-## 已知限制（v0.4）
+## Known limits (v0.4)
 
-- ~~canon 与 RFC 8785 存在 8/22 分歧~~ **v0.4 已修复**：写入侧冻结为
-  JCS 安全子集，分歧面归零（旧证据文件不改动，新文件全部合规）。
-
-- 签名留痕用 registry 私钥，非调用方私钥；调用方签名绑定在 roadmap（对齐 #4198 四步方案第 4 步的完整形态）。
-- 中间件适配层（@x402/fetch / axios 钩子）待开发，当前为独立评估接口 + 幂等门组合调用。
-- 预留存储当前为 SQLite 文件；分布式 owner（多实例网关）需换 Postgres 等共享存储，接口不变。
+- ~~canon diverges from RFC 8785 on 8/22 vectors~~ **fixed in v0.4**:
+  the write side freezes records into the JCS-safe subset, zero
+  divergence surface (old evidence files are never modified; all new
+  files are compliant).
+- Registry records are signed with a locally generated registry key, not
+  the caller's key; caller-key-signed receipts are on the roadmap (the
+  full form of step 4 in the #4198 four-step plan).
+- The middleware adapter (@x402/fetch / axios hooks) is not yet built;
+  today the engine is a standalone evaluation interface composed with
+  the idempotency gate (design in `docs/middleware-adapter-design.md`).
+- Reservation storage is a SQLite file; a distributed owner
+  (multi-instance gateway) swaps in a shared store such as Postgres —
+  the interface is unchanged.
 
 ## License
 
-MIT（计划）——核心开源抢采用率，企业版（策略编排台 / 审计报表 / SLA）商业化。
+MIT.
