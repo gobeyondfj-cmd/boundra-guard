@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""Boundra Guard — agent 支付签名前的策略引擎 + 可验证证据登记。
+
+v0.1    P1–P5 策略面（expectedAmount / 三元绑定 / 白名单 / 上限 / 注入扫描）
+v0.2    P6 幂等控制：(account, purchase_id) 预签名原子预留（对齐 x402 #4198）
+v0.2.1  幂等门可挂载证据登记（尝试元组钉入 hash 链）+ records-only 分类器；
+        窗口预算原子化（判定与预留同一事务，对照 #3866 run 0031/S6）
+v0.3    P7 确定性 nonce 派生：让"第二个相同签名"在链上无法结算
+        （吸收 paidfor 0.8.0 思路，纳入 purchase_id 修正 A10b 误伤）
+v0.3.1  P0 解析层 fail-closed：v2 挑战 accepts[] 解析，缺失/畸形金额
+        一律签名前拒绝（#3866 线程 bshelby88 生产事故类）
+v0.3.2  REPLAY return-the-original：重复方命中已结算预留时带回原交易
+        引用（"A DENY is a retry trap"，#4198 线程 11-27 共识）
+v0.4.0  证据层加固：登记字段写入前冻结为 JCS 安全子集（浮点字符串化、
+        ASCII 键、|int| < 2^53），canon() 与 RFC 8785 分歧面归零——
+        第三方 TS/Go 验证器复算不再可能分裂；对齐 #4510/PR #4525
+        一致性收口的内容寻址前提。旧证据文件不改动（冻结纪律）。
+"""
+
+from .idempotency import (
+    IdempotencyGate,
+    ReservationResult,
+    intent_digest,
+    new_purchase_id,
+)
+from .nonce import MockChain, derive_nonce
+from .policy import (
+    DECIMALS,
+    Decision,
+    Guard,
+    PaymentParseError,
+    PaymentRequirements,
+    PolicyConfig,
+)
+from .registry import (
+    CanonSafetyError,
+    EvidenceRegistry,
+    freeze_for_canon,
+    verify_registry,
+)
+
+__version__ = "0.4.0"
+__all__ = [
+    "DECIMALS",
+    "Decision",
+    "Guard",
+    "PaymentParseError",
+    "PaymentRequirements",
+    "PolicyConfig",
+    "CanonSafetyError",
+    "EvidenceRegistry",
+    "freeze_for_canon",
+    "verify_registry",
+    "IdempotencyGate",
+    "ReservationResult",
+    "intent_digest",
+    "new_purchase_id",
+    "derive_nonce",
+    "MockChain",
+    "__version__",
+]
