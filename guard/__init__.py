@@ -15,6 +15,10 @@ v0.4.0  证据层加固：登记字段写入前冻结为 JCS 安全子集（浮�
         ASCII 键、|int| < 2^53），canon() 与 RFC 8785 分歧面归零——
         第三方 TS/Go 验证器复算不再可能分裂；对齐 #4510/PR #4525
         一致性收口的内容寻址前提。旧证据文件不改动（冻结纪律）。
+v0.4.1  resource 提升为 PaymentRequirements 一等字段并进入
+        requirements_digest——同价不同资源的报价不再派生相同 nonce
+        （补齐 #4367 绑定清单的唯一缺口，对照文档：
+        strategy/P7-派生字段对照-4367绑定清单-2026-11-29.md §4）。
 """
 
 from .idempotency import (
@@ -39,7 +43,7 @@ from .registry import (
     verify_registry,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 __all__ = [
     "DECIMALS",
     "Decision",

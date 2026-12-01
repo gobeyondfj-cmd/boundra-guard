@@ -1,4 +1,4 @@
-# Boundra Guard v0.4.0
+# Boundra Guard v0.4.1
 
 A pre-signature policy engine for agent payments, with a verifiable
 evidence registry. Built against the x402 ecosystem's confirmed failure
@@ -35,7 +35,8 @@ Difference from the paidfor approach: purchase_id is part of the
 derivation input, so a deliberate second purchase (A10b) is not
 collateral damage. Derivation inputs were checked field by field
 against the #4367 bind list (validBefore excluded as a wall-clock
-reading).
+reading; **v0.4.1**: `resource` is now a first-class parsed field and
+enters the requirements digest — the last unbound field on the list).
 
 ```python
 from guard import derive_nonce
@@ -176,7 +177,7 @@ tools/
   check_jcs_safe.py     JCS-safe-subset checker (v0.4, RFC 8785 alignment acceptance)
 ```
 
-## Known limits (v0.4)
+## Known limits (v0.4.1)
 
 - ~~canon diverges from RFC 8785 on 8/22 vectors~~ **fixed in v0.4**:
   the write side freezes records into the JCS-safe subset, zero

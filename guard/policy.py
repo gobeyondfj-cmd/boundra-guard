@@ -59,6 +59,9 @@ class PaymentRequirements:
     asset: str = ""
     network: str = ""
     nonce: str = ""
+    resource: str = ""                       # v0.4.1：resource 提升为一等字段，
+                                             # 进入 requirements_digest → 绑定进
+                                             # P7 nonce 派生（#4367 绑定清单缺口修复）
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -83,17 +86,19 @@ class PaymentRequirements:
             asset = str(sel.get("asset", ""))
             network = str(sel.get("network", ""))
             nonce = str(sel.get("nonce", payload.get("nonce", "")))
-            extra = {"resource": payload.get("resource", ""),
-                     "accepts_count": len(accepts)}
+            # resource 可能挂在选中的报价或挑战顶层，两处都认
+            resource = str(sel.get("resource", payload.get("resource", "")))
+            extra = {"accepts_count": len(accepts)}
         else:                                          # ---- v1 ----
             raw_amount = payload.get("maxAmountRequired")
             pay_to = str(payload.get("payTo", ""))
             asset = str(payload.get("asset", ""))
             network = str(payload.get("network", ""))
             nonce = str(payload.get("nonce", ""))
+            resource = str(payload.get("resource", ""))
             extra = {k: v for k, v in payload.items()
                      if k not in ("maxAmountRequired", "payTo", "asset",
-                                  "network", "nonce")}
+                                  "network", "nonce", "resource")}
 
         # 严格金额校验：纯十进制非负整数串，其余一律拒绝
         if raw_amount is None or not re.fullmatch(r"[0-9]+", str(raw_amount)):
@@ -101,7 +106,7 @@ class PaymentRequirements:
                 f"金额字段缺失或非十进制整数: {raw_amount!r}（fail-closed，"
                 "不允许 undefined 比较静默通过）")
         return cls(amount=int(str(raw_amount)), pay_to=pay_to, asset=asset,
-                   network=network, nonce=nonce, extra=extra)
+                   network=network, nonce=nonce, resource=resource, extra=extra)
 
     def human_amount(self) -> float:
         return self.amount / 10 ** DECIMALS
