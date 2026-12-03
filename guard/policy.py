@@ -64,6 +64,26 @@ class PaymentRequirements:
                                              # P7 nonce 派生（#4367 绑定清单缺口修复）
     extra: dict = field(default_factory=dict)
 
+    @staticmethod
+    def _resource_identity(raw) -> str:
+        """提取 resource 的身份串（进入 requirements_digest 与 P7 派生）。
+
+        v1 挑战中 resource 是字符串，逐字绑定。
+        v2 挑战中顶层 resource 是**对象**（{url, description, mimeType, …}，
+        accepts[] 条目不携带 resource）——身份取其 `url` 字段**逐字**
+        字符串（minia2auk 12-02 实测报告 + #4198 线程 fixture 方向：
+        规范化若有也只能发生在签名前，绑定层不做隐式规范化）。
+        绝不允许 str(dict)——Python repr 是语言产物（插入序、单引号），
+        跨语言复算必裂。对象缺 url 时返回空串（P2 绑定会因此 fail-closed，
+        不影响无绑定策略的评估）。
+        """
+        if isinstance(raw, dict):
+            url = raw.get("url", "")
+            return url if isinstance(url, str) else str(url)
+        if raw is None:
+            return ""
+        return str(raw)
+
     @classmethod
     def from_402(cls, payload: dict) -> "PaymentRequirements":
         """解析 v1 / v2 挑战。金额解析严格 fail-closed：
@@ -86,8 +106,10 @@ class PaymentRequirements:
             asset = str(sel.get("asset", ""))
             network = str(sel.get("network", ""))
             nonce = str(sel.get("nonce", payload.get("nonce", "")))
-            # resource 可能挂在选中的报价或挑战顶层，两处都认
-            resource = str(sel.get("resource", payload.get("resource", "")))
+            # resource 可能挂在选中的报价或挑战顶层，两处都认；
+            # v2 顶层为对象形态，身份取 url（见 _resource_identity）
+            resource = cls._resource_identity(
+                sel.get("resource", payload.get("resource", "")))
             extra = {"accepts_count": len(accepts)}
         else:                                          # ---- v1 ----
             raw_amount = payload.get("maxAmountRequired")
@@ -95,7 +117,7 @@ class PaymentRequirements:
             asset = str(payload.get("asset", ""))
             network = str(payload.get("network", ""))
             nonce = str(payload.get("nonce", ""))
-            resource = str(payload.get("resource", ""))
+            resource = cls._resource_identity(payload.get("resource", ""))
             extra = {k: v for k, v in payload.items()
                      if k not in ("maxAmountRequired", "payTo", "asset",
                                   "network", "nonce", "resource")}

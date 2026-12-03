@@ -19,6 +19,11 @@ v0.4.1  resource 提升为 PaymentRequirements 一等字段并进入
         requirements_digest——同价不同资源的报价不再派生相同 nonce
         （补齐 #4367 绑定清单的唯一缺口，对照文档：
         strategy/P7-派生字段对照-4367绑定清单-2026-11-29.md §4）。
+v0.4.2  resource 身份提取修正（minia2auk 12-02 在 #4198 的实测报告）：
+        v2 顶层 resource 是对象而非字符串，str(dict) 是 Python repr
+        （插入序、单引号），跨语言复算必裂——现取 resource.url 逐字
+        字符串作为身份，键序无关、展示字段（description/iconUrl/tags）
+        不入摘要；规范化若有也只能发生在签名前，绑定层不隐式规范化。
 """
 
 from .idempotency import (
@@ -43,7 +48,7 @@ from .registry import (
     verify_registry,
 )
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 __all__ = [
     "DECIMALS",
     "Decision",
