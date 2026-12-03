@@ -24,6 +24,10 @@ v0.4.2  resource 身份提取修正（minia2auk 12-02 在 #4198 的实测报告�
         （插入序、单引号），跨语言复算必裂——现取 resource.url 逐字
         字符串作为身份，键序无关、展示字段（description/iconUrl/tags）
         不入摘要；规范化若有也只能发生在签名前，绑定层不隐式规范化。
+v0.4.3  classify_attempts 非裁决带原因（对齐 #4510 / PR #4525
+        "first-class non-verdicts with reasons"）：absent 组输出具体
+        观察构成，缺元组字段的记录逐条给出诊断；补 WINDOW_EXCEEDED
+        计数（此前纯窗口拒绝组的构成不可见）。
 """
 
 from .idempotency import (
@@ -48,7 +52,7 @@ from .registry import (
     verify_registry,
 )
 
-__version__ = "0.4.2"
+__version__ = "0.4.3"
 __all__ = [
     "DECIMALS",
     "Decision",

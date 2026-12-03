@@ -56,16 +56,28 @@ def classify(path: str | Path) -> dict:
 
     groups: dict[tuple[str, str], dict] = {}
     absent = 0
-    for a in attempts:
-        if any(not a.get(k) for k in TUPLE_FIELDS):
+    absent_details: list[dict] = []
+    for lineno, a in enumerate(attempts, 1):
+        missing = [k for k in TUPLE_FIELDS if not a.get(k)]
+        if missing:
             absent += 1
+            # v0.4.3：非裁决带原因（对齐 #4510 / PR #4525 的
+            # "first-class non-verdicts with reasons" 规则）——
+            # 缺字段不是 0，也不是 fail，是一条可执行的诊断。
+            absent_details.append({
+                "attempt_index": lineno,
+                "verdict": "absent",
+                "reason": f"attempt 记录缺少元组字段 {missing}——"
+                          "无法归入任何购买组，如实报告而非按 0 处理",
+            })
             continue
         key = (a["payer"], a["purchase_id"])
         g = groups.setdefault(key, {"payer": a["payer"],
                                     "purchase_id": a["purchase_id"],
                                     "reserved": 0, "replay": 0,
                                     "conflict": 0, "owner_mismatch": 0,
-                                    "settled": 0, "released": 0})
+                                    "settled": 0, "released": 0,
+                                    "window_exceeded": 0})
         oc = a.get("outcome", "")
         if oc == "RESERVED":
             g["reserved"] += 1
@@ -79,6 +91,8 @@ def classify(path: str | Path) -> dict:
             g["settled"] += 1
         elif oc == "RELEASED":
             g["released"] += 1
+        elif oc == "WINDOW_EXCEEDED":
+            g["window_exceeded"] += 1
 
     purchases = []
     violations = 0
@@ -94,6 +108,17 @@ def classify(path: str | Path) -> dict:
             verdict = "absent"
         purchases.append({**g, "verdict": verdict})
 
+    # v0.4.3：absent 组补原因（#4510 非裁决带原因）——纯拒绝组不是
+    # "没有发生"，而是"记录里没有任何一次 RESERVED"，两者含义完全不同。
+    for p in purchases:
+        if p["verdict"] == "absent":
+            seen = [k for k in ("replay", "conflict", "owner_mismatch",
+                                "settled", "released", "window_exceeded") if p[k]]
+            p["reason"] = (
+                "记录中该 (payer, purchase_id) 组没有任何 RESERVED 尝试"
+                f"（仅观察到 {', '.join(seen) or '无'}）——"
+                "未发生签名授权；这不是 0 次购买的证明，而是记录内无签名事件")
+
     ok = violations == 0 and closed > 0
     return {
         "ok": ok,
@@ -101,6 +126,7 @@ def classify(path: str | Path) -> dict:
         "chain_records": chain["records"],
         "attempt_records": len(attempts),
         "absent_records": absent,
+        "absent_record_details": absent_details,
         "purchases": purchases,
         "summary": {
             "closed": closed,
@@ -132,6 +158,11 @@ def main():
             print(f"{p['payer']:<12} {p['purchase_id'][:18]:<20} "
                   f"{p['reserved']:>8} {p['replay']:>7} {p['conflict']:>9} "
                   f"{p['settled']:>8}  {p['verdict']}")
+            if p["verdict"] == "absent" and p.get("reason"):
+                print(f"    └─ reason: {p['reason']}")
+        for d in r.get("absent_record_details", []):
+            print(f"    └─ 记录级 absent（第 {d['attempt_index']} 条尝试）: "
+                  f"{d['reason']}")
         s = r["summary"]
         print(f"\n分类汇总: closed={s['closed']}  violation={s['violation']}  "
               f"absent={s['absent_groups']}")
