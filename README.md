@@ -1,4 +1,4 @@
-# Boundra Guard v0.4.2
+# Boundra Guard v0.4.4
 
 A pre-signature policy engine for agent payments, with a verifiable
 evidence registry. Built against the x402 ecosystem's confirmed failure
@@ -178,7 +178,7 @@ tools/
   check_jcs_safe.py     JCS-safe-subset checker (v0.4, RFC 8785 alignment acceptance)
 ```
 
-## Known limits (v0.4.2)
+## Known limits (v0.4.4)
 
 - ~~canon diverges from RFC 8785 on 8/22 vectors~~ **fixed in v0.4**:
   the write side freezes records into the JCS-safe subset, zero

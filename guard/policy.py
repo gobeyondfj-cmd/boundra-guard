@@ -74,15 +74,35 @@ class PaymentRequirements:
         字符串（minia2auk 12-02 实测报告 + #4198 线程 fixture 方向：
         规范化若有也只能发生在签名前，绑定层不做隐式规范化）。
         绝不允许 str(dict)——Python repr 是语言产物（插入序、单引号），
-        跨语言复算必裂。对象缺 url 时返回空串（P2 绑定会因此 fail-closed，
-        不影响无绑定策略的评估）。
+        跨语言复算必裂。
+
+        边界语义（v0.4.4，minia2auk 12-03 钉出的两个可移植性边界）：
+          - url 缺失 / null → ""（缺席；P2 声明绑定时 fail-closed）
+          - url 存在但**不是非空字符串**（""、42、false、…）→
+            PaymentParseError——空串是"没有签名者会意指的身份"，
+            非字符串是生产方 bug；两者都必须拒签而不是绑定出伪身份。
+          - JSON 重名键（{"url":"a","url":"b"}）的诚实限制：载荷到达
+            本函数时已被 json.loads 解析（last-wins），重复对在字典层
+            不可恢复；字节层去重检测属于上游职责（线程结论：
+            Node 需要定制 reader，CPython/Go 可在 decode 期拒绝）。
         """
         if isinstance(raw, dict):
-            url = raw.get("url", "")
-            return url if isinstance(url, str) else str(url)
+            if "url" not in raw or raw["url"] is None:
+                return ""
+            url = raw["url"]
+            if not isinstance(url, str) or not url:
+                raise PaymentParseError(
+                    f"resource.url 不是非空字符串（{url!r}）——拒绝绑定"
+                    "一个没有签名者会意指的身份（fail-closed）")
+            return url
         if raw is None:
             return ""
-        return str(raw)
+        if not isinstance(raw, str) or not raw:
+            if raw == "":
+                return ""
+            raise PaymentParseError(
+                f"resource 不是字符串或对象（{type(raw).__name__}，fail-closed）")
+        return raw
 
     @classmethod
     def from_402(cls, payload: dict) -> "PaymentRequirements":

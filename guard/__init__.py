@@ -28,6 +28,10 @@ v0.4.3  classify_attempts 非裁决带原因（对齐 #4510 / PR #4525
         "first-class non-verdicts with reasons"）：absent 组输出具体
         观察构成，缺元组字段的记录逐条给出诊断；补 WINDOW_EXCEEDED
         计数（此前纯窗口拒绝组的构成不可见）。
+v0.4.4  resource.url 边界语义（minia2auk 12-03 钉出）：url 缺失/null
+        为缺席，存在但非非空字符串（""/42/false/…）fail-closed 拒签
+        （贯通 P0-parse → VETO）；重名键诚实限制入注释——载荷到达时
+        已解析（last-wins），字节层去重属上游职责。
 """
 
 from .idempotency import (
@@ -52,7 +56,7 @@ from .registry import (
     verify_registry,
 )
 
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 __all__ = [
     "DECIMALS",
     "Decision",
