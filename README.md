@@ -94,6 +94,21 @@ if d.decision == "ALLOW":
 python3 repro/repro_4198.py
 ```
 
+## Official x402 client adapter (TypeScript, P0–P6)
+
+`adapter-ts/` ports the policy engine and idempotency gate to TypeScript and
+registers all three official `x402Client` lifecycle hooks. The integration is
+type-checked and exercised end-to-end against `@x402/fetch` 2.33.0 with local
+mock signing and settlement: an allowed purchase settles once, a replay never
+reaches the signer, and policy/signer/settlement failures leave explicit gate
+state. See `adapter-ts/README.md` for setup and purchase-id requirements.
+
+```bash
+cd adapter-ts
+npm install
+npm test
+```
+
 ## Evidence-side closure (v0.2.1, aligned with #4198 records-only classification)
 
 With a registry attached, the gate pins every attempt's
@@ -169,6 +184,9 @@ guard/
   idempotency.py  P6 idempotency control (v0.2; v0.2.1 evidence hookup + atomic window)
   nonce.py        P7 deterministic nonce derivation (v0.3) + MockChain harness
   registry.py     evidence registry + offline verification (thread-safe append)
+adapter-ts/
+  src/           TypeScript P0–P6 + official x402Client lifecycle hooks
+  test/          policy matrix, worker concurrency, official client mock E2E
 repro/
   repro_3866.py  #3866 overcharge reproduction (scenarios A–D)
   repro_4198.py  #4198 idempotency matrix + race/ownership/replay/window/state-loss (cases 1–10)
@@ -187,9 +205,9 @@ tools/
 - Registry records are signed with a locally generated registry key, not
   the caller's key; caller-key-signed receipts are on the roadmap (the
   full form of step 4 in the #4198 four-step plan).
-- The middleware adapter (@x402/fetch / axios hooks) is not yet built;
-  today the engine is a standalone evaluation interface composed with
-  the idempotency gate (design in `docs/middleware-adapter-design.md`).
+- The TypeScript adapter integrates the official @x402/fetch v2 hooks, but
+  uses local mock signing/settlement in tests. Real signer/testnet execution
+  and the P7 scheme wrapper are not yet implemented; axios is not adapted.
 - Reservation storage is a SQLite file; a distributed owner
   (multi-instance gateway) swaps in a shared store such as Postgres —
   the interface is unchanged.

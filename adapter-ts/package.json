@@ -1,0 +1,39 @@
+{
+  "name": "@boundra/guard",
+  "version": "0.4.4",
+  "description": "Pre-signature policy engine for agent payments (x402) — @x402/fetch middleware adapter",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check-types": "tsc --noEmit --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --types node --skipLibCheck test/type-compat.ts",
+    "test": "npm run build && npm run check-types && node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@x402/fetch": "^2.33.0",
+    "typescript": "^5.9.0"
+  },
+  "peerDependencies": {
+    "@x402/fetch": ">=2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@x402/fetch": {
+      "optional": true
+    }
+  }
+}
