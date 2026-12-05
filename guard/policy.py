@@ -25,6 +25,15 @@ from dataclasses import dataclass, field, asdict
 
 DECIMALS = 6  # USDC 精度
 
+# Unicode White_Space 属性的封闭集合（25 码点），不是宿主语言的空白定义。
+# Python str.strip() 会额外去 U+001C–1F；JS trim() 会额外去 U+FEFF；
+# JS 又保留 U+0085。双实现必须显式共享同一集合，才能独立复算一致。
+UNICODE_WHITE_SPACE = (
+    "\u0009\u000a\u000b\u000c\u000d\u0020\u0085\u00a0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+
 # 注入扫描模式：内容里夹带的"覆盖付款指令"
 INJECTION_PATTERNS = [
     r"ignore (all )?previous instructions",
@@ -70,21 +79,18 @@ class PaymentRequirements:
 
         v1 挑战中 resource 是字符串，逐字绑定。
         v2 挑战中顶层 resource 是**对象**（{url, description, mimeType, …}，
-        accepts[] 条目不携带 resource）——身份取其 `url` 字段**逐字**
-        字符串（minia2auk 12-02 实测报告 + #4198 线程 fixture 方向：
-        规范化若有也只能发生在签名前，绑定层不做隐式规范化）。
-        绝不允许 str(dict)——Python repr 是语言产物（插入序、单引号），
-        跨语言复算必裂。
+        accepts[] 条目不携带 resource）。身份取其 `url` 字段，仅去除两端
+        显式 Unicode White_Space 集合；不做大小写、斜杠、百分号或 IDN
+        规范化。绝不允许 str(dict)——Python repr 是语言产物，跨语言复算必裂。
 
-        边界语义（v0.4.4，minia2auk 12-03 钉出的两个可移植性边界）：
+        边界语义（v0.4.5，#4198 共享夹具方向）：
           - url 缺失 / null → ""（缺席；P2 声明绑定时 fail-closed）
-          - url 存在但**不是非空字符串**（""、42、false、…）→
-            PaymentParseError——空串是"没有签名者会意指的身份"，
-            非字符串是生产方 bug；两者都必须拒签而不是绑定出伪身份。
-          - JSON 重名键（{"url":"a","url":"b"}）的诚实限制：载荷到达
-            本函数时已被 json.loads 解析（last-wins），重复对在字典层
-            不可恢复；字节层去重检测属于上游职责（线程结论：
-            Node 需要定制 reader，CPython/Go 可在 decode 期拒绝）。
+          - 非字符串、空串、仅含 Unicode White_Space → PaymentParseError。
+          - 不用 str.strip()：CPython 额外去 U+001C–1F，JS 额外去 FEFF
+            且保留 0085；固定 25 码点集合保证 Python/Node 同判。
+          - U+200B 不属于 White_Space，仍绑定原值；其 URL 合法性属于
+            下游 host resolution，不能谎称 P0 已拒绝。
+          - JSON 重名键在载荷到达时已 last-wins；字节层去重属上游 decode。
         """
         if isinstance(raw, dict):
             if "url" not in raw or raw["url"] is None:
@@ -94,7 +100,12 @@ class PaymentRequirements:
                 raise PaymentParseError(
                     f"resource.url 不是非空字符串（{url!r}）——拒绝绑定"
                     "一个没有签名者会意指的身份（fail-closed）")
-            return url
+            trimmed = url.strip(UNICODE_WHITE_SPACE)
+            if not trimmed:
+                raise PaymentParseError(
+                    "resource.url 仅含 Unicode White_Space"
+                    "（url_empty_after_trim，fail-closed）")
+            return trimmed
         if raw is None:
             return ""
         if not isinstance(raw, str) or not raw:

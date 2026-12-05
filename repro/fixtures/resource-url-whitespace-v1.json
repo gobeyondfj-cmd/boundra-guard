@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "trim_set": "Unicode White_Space (25 code points), leading and trailing only",
+  "rows": [
+    {
+      "id": "absent_url",
+      "resource": {},
+      "expected": {
+        "outcome": "absent",
+        "identity": ""
+      }
+    },
+    {
+      "id": "null_url",
+      "resource": {
+        "url": null
+      },
+      "expected": {
+        "outcome": "absent",
+        "identity": ""
+      }
+    },
+    {
+      "id": "empty_url",
+      "resource": {
+        "url": ""
+      },
+      "expected": {
+        "outcome": "veto"
+      }
+    },
+    {
+      "id": "ascii_whitespace_only",
+      "resource": {
+        "url": " \t\n"
+      },
+      "expected": {
+        "outcome": "veto"
+      }
+    },
+    {
+      "id": "unicode_nel_only_u0085",
+      "resource": {
+        "url": "\u0085"
+      },
+      "expected": {
+        "outcome": "veto"
+      }
+    },
+    {
+      "id": "trim_unicode_boundaries_only",
+      "resource": {
+        "url": "\u2000\u3000https://api.example.test/paid\u3000 "
+      },
+      "expected": {
+        "outcome": "bind",
+        "identity": "https://api.example.test/paid"
+      }
+    },
+    {
+      "id": "python_default_split_u001c_kept",
+      "resource": {
+        "url": "\u001c"
+      },
+      "expected": {
+        "outcome": "bind",
+        "identity": "\u001c"
+      }
+    },
+    {
+      "id": "node_default_split_feff_kept",
+      "resource": {
+        "url": "\ufeff"
+      },
+      "expected": {
+        "outcome": "bind",
+        "identity": "\ufeff"
+      }
+    },
+    {
+      "id": "non_white_space_invisible_u200b_kept",
+      "resource": {
+        "url": "\u200b"
+      },
+      "note": "U+200B is not Unicode White_Space; host URL resolution, not P0 trim, must reject it.",
+      "expected": {
+        "outcome": "bind",
+        "identity": "\u200b"
+      }
+    },
+    {
+      "id": "number_url",
+      "resource": {
+        "url": 42
+      },
+      "expected": {
+        "outcome": "veto"
+      }
+    },
+    {
+      "id": "boolean_url",
+      "resource": {
+        "url": false
+      },
+      "expected": {
+        "outcome": "veto"
+      }
+    },
+    {
+      "id": "array_url",
+      "resource": {
+        "url": []
+      },
+      "expected": {
+        "outcome": "veto"
+      }
+    }
+  ]
+}

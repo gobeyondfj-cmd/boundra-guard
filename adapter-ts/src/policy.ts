@@ -88,12 +88,19 @@ function asRecord(v: unknown): Record<string, unknown> {
   return (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
 }
 
+// Unicode White_Space: exactly 25 code points. Do not replace this with
+// String.trim(): JS additionally strips U+FEFF and retains U+0085, while
+// Python strip() additionally strips U+001C–U+001F. Shared fixture rows pin
+// all three divergences so independent implementations reach one verdict.
+const UNICODE_WS_START = /^[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+const UNICODE_WS_END = /[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/;
+
 function resourceIdentity(raw: unknown): string {
-  // v2: resource is an OBJECT ({url, description, mimeType, ...}); identity
-  // binds its url verbatim. Missing/null url = absent; present but not a
-  // non-empty string = fail-closed (an empty url is an identity no signer
-  // would ever mean). Duplicate JSON names arrive already parsed
-  // (last-wins); byte-layer duplicate detection is upstream's job.
+  // v2 resource identity binds url after stripping only the explicit Unicode
+  // White_Space set at both ends. No case folding, slash/percent/IDN mapping.
+  // Missing/null url = absent; malformed/empty-after-trim = fail-closed.
+  // Duplicate JSON names arrive already parsed (last-wins); byte-layer
+  // duplicate detection remains an upstream decoder responsibility.
   if (raw == null) return "";
   if (typeof raw === "string") return raw;
   if (typeof raw === "object") {
@@ -105,7 +112,13 @@ function resourceIdentity(raw: unknown): string {
         `resource.url is not a non-empty string (${JSON.stringify(url)}) — refusing to bind a pseudo identity (fail-closed)`,
       );
     }
-    return url;
+    const trimmed = url.replace(UNICODE_WS_START, "").replace(UNICODE_WS_END, "");
+    if (trimmed === "") {
+      throw new PaymentParseError(
+        "resource.url is empty after explicit Unicode White_Space trim (url_empty_after_trim, fail-closed)",
+      );
+    }
+    return trimmed;
   }
   throw new PaymentParseError(
     `resource is neither string nor object (${typeof raw}, fail-closed)`,

@@ -23,9 +23,11 @@ npm test
 ```
 
 `npm test` compiles the source, checks the exported hooks against the official
-2.33.0 TypeScript signatures, and runs the policy, concurrency, and official
-client end-to-end suites. All signatures and settlements in the tests are
-local mocks; no network funds or real chain are involved.
+2.33.0 TypeScript signatures, and runs the policy, concurrency, official client
+end-to-end, and shared `resource.url` whitespace suites. The shared fixture uses
+an explicit 25-code-point Unicode `White_Space` set instead of host-dependent
+`strip()` / `trim()`. All signatures and settlements are local mocks; no network
+funds or real chain are involved.
 
 ## Register the hooks
 

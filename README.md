@@ -1,4 +1,4 @@
-# Boundra Guard v0.4.4
+# Boundra Guard v0.4.5
 
 A pre-signature policy engine for agent payments, with a verifiable
 evidence registry. Built against the x402 ecosystem's confirmed failure
@@ -37,7 +37,10 @@ collateral damage. Derivation inputs were checked field by field
 against the #4367 bind list (validBefore excluded as a wall-clock
 reading; **v0.4.1**: `resource` is now a first-class parsed field and
 enters the requirements digest; **v0.4.2**: v2 `resource` is an object,
-identity binds its `url` verbatim — never `str(dict)`).
+never `str(dict)`; **v0.4.5**: identity binds `url` after stripping only the
+explicit Unicode `White_Space` set at both ends — no host-runtime trim and no
+other normalization. The shared Python/Node fixture is
+`repro/fixtures/resource-url-whitespace-v1.json`).
 
 ```python
 from guard import derive_nonce
@@ -196,7 +199,7 @@ tools/
   check_jcs_safe.py     JCS-safe-subset checker (v0.4, RFC 8785 alignment acceptance)
 ```
 
-## Known limits (v0.4.4)
+## Known limits (v0.4.5)
 
 - ~~canon diverges from RFC 8785 on 8/22 vectors~~ **fixed in v0.4**:
   the write side freezes records into the JCS-safe subset, zero
